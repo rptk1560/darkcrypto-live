@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>T04-20K — מסחר נייר חי</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--t1:#f2f4f8;--t2:#a8b0bf;--t3:#79818f;--up:#2fbf71;--down:#ef5a5a;--acc:#4c8dff}
+@media (prefers-color-scheme: light){:root{--bg:#f6f7f9;--card:#fff;--line:#e3e6eb;--t1:#111418;--t2:#4a5260;--t3:#7a8290;--up:#138a4c;--down:#c93434;--acc:#2563eb}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--t1);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px 14px 40px}
+.paper{font-size:13px;color:var(--t3);margin-bottom:6px}
+h1{font-size:30px;line-height:1.25;margin:4px 0 6px;font-weight:700}
+.sub{color:var(--t2);font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+.big{font-size:40px;font-weight:700;letter-spacing:-.5px;direction:ltr;text-align:right}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.k{font-size:14px;color:var(--t2)}.v{font-size:24px;font-weight:650;direction:ltr;text-align:right}
+.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--t3)}
+h2{font-size:19px;margin:0 0 10px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.row:first-of-type{border-top:0}
+.r1{font-size:18px;font-weight:650}.r2{font-size:14px;color:var(--t2)}
+.num{direction:ltr;unicode-bidi:isolate}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;border:1px solid var(--line)}
+svg{width:100%;height:150px;display:block}
+.foot{font-size:13px;color:var(--t3);margin-top:16px;line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+  <div class="paper">סימולציה בלבד — כסף מדומה, בלי חשבון בורסה ובלי פקודות אמיתיות</div>
+  <h1 id="status">טוען…</h1>
+  <div class="sub" id="updated"></div>
+
+  <div class="card">
+    <div class="k">יתרה עכשיו (לפי מחיר חי)</div>
+    <div class="big num" id="balance">—</div>
+    <div class="sub" id="ret"></div>
+  </div>
+
+  <div class="card grid">
+    <div><div class="k">רווח היום</div><div class="v" id="today">—</div></div>
+    <div><div class="k">רווח אתמול</div><div class="v" id="yday">—</div></div>
+    <div><div class="k">מפסק ירידה (15%)</div><div class="v" id="breaker" style="font-size:20px">—</div></div>
+    <div><div class="k">בדיקת המנוע הבאה</div><div class="v" id="next" style="font-size:20px">—</div></div>
+  </div>
+
+  <div class="card"><h2>עקומת הון</h2><svg id="chart" viewBox="0 0 700 150" preserveAspectRatio="none"></svg><div class="r2" id="chartlbl"></div></div>
+
+  <div class="card"><h2 id="posh">פוזיציות פתוחות</h2><div id="pos"></div></div>
+
+  <div class="card"><h2 id="trh">יומן עסקאות</h2><div id="trades"></div></div>
+
+  <div class="foot" id="foot"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const usd = v => (v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const sUsd = v => (v > 0 ? "+" : "") + usd(v);
+const px = v => v == null ? "—" : Number(v).toLocaleString("en-US", {maximumSignificantDigits: 6});
+const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
+const sideHe = s => s === "long" ? "לונג" : "שורט";
+const TZ = "Asia/Jerusalem";
+const fmt = (d, o) => new Intl.DateTimeFormat("he-IL", Object.assign({timeZone: TZ, hour12: false}, o)).format(d);
+const dm = d => fmt(d, {day: "2-digit", month: "2-digit"}) + " " + fmt(d, {hour: "2-digit", minute: "2-digit"});
+const pd = s => new Date(String(s).replace(" ", "T").replace("+00:00", "Z"));
+function istMidnight(d){ // UTC instant of 00:00 Israel time on the Israel date of d
+  const p = new Intl.DateTimeFormat("en-CA", {timeZone: TZ, year:"numeric", month:"2-digit", day:"2-digit"}).format(d);
+  for (const off of [2, 3]) { const t = new Date(p + "T00:00:00Z"); t.setUTCHours(t.getUTCHours() - off);
+    if (new Intl.DateTimeFormat("en-GB", {timeZone: TZ, hour:"2-digit", hour12:false}).format(t) === "00") return t; }
+  return new Date(p + "T00:00:00+02:00");
+}
+function el(tag, cl, txt){const e=document.createElement(tag); if(cl) e.className=cl; if(txt!=null) e.textContent=txt; return e;}
+function setV(id, v){const e=$(id); if(v==null){e.textContent="אין נתון"; e.className="v muted"; return;} e.textContent=sUsd(v); e.className="v "+cls(v);}
+function chart(pts){
+  const svg=$("chart"); svg.innerHTML=""; if(!pts||pts.length<2){$("chartlbl").textContent="העקומה תתמלא עם כל סגירת שעה"; return;}
+  const v=pts.map(p=>p[1]); let lo=Math.min(...v), hi=Math.max(...v); if(hi-lo<1){hi+=1; lo-=1;}
+  const W=700,H=150,pad=8; const x=i=>pad+(W-2*pad)*i/(pts.length-1), y=a=>H-pad-(H-2*pad)*(a-lo)/(hi-lo);
+  const ns="http://www.w3.org/2000/svg"; const pl=document.createElementNS(ns,"polyline");
+  pl.setAttribute("points", v.map((a,i)=>x(i).toFixed(1)+","+y(a).toFixed(1)).join(" "));
+  pl.setAttribute("fill","none"); pl.setAttribute("stroke", v[v.length-1]>=v[0]?"var(--up)":"var(--down)"); pl.setAttribute("stroke-width","2.5"); pl.setAttribute("vector-effect","non-scaling-stroke");
+  svg.appendChild(pl); $("chartlbl").textContent = pts[0][0] + " ← " + pts[pts.length-1][0] + " · טווח " + usd(lo) + " – " + usd(hi);
+}
+let S = null, lastStateFetch = 0;
+async function getState(){
+  if (S && Date.now() - lastStateFetch < 60000) return S;      // state.json changes at most every few minutes
+  const r = await fetch("state.json?t=" + Date.now(), {cache: "no-store"}); S = await r.json(); lastStateFetch = Date.now(); return S;
+}
+async function getPrices(){
+  try { const r = await fetch("https://fapi.binance.com/fapi/v1/ticker/price", {cache: "no-store"}); if(!r.ok) throw 0;
+        const j = await r.json(); const m = {}; j.forEach(x => m[x.symbol] = +x.price); return {m, live: true}; }
+  catch(e){ return {m: null, live: false}; }
+}
+async function load(){
+  try{
+    const [s, P] = await Promise.all([getState(), getPrices()]);
+    const now = new Date(); const prices = P.live ? P.m : s.fallback_prices;
+    let mtm = 0; const pos = s.positions.map(p => {
+      const sg = p.side === "long" ? 1 : -1; const cur = prices[p.coin] || p.price;
+      mtm += sg * (cur / p.price - 1) * p.notional_usd;
+      return {coin: p.coin.replace("USDT",""), side: p.side, entry: p.entry_price, price: cur, size: p.notional_usd, unreal: sg * (cur / p.entry_price - 1) * p.notional_usd};
+    }).sort((a,b) => b.size - a.size);
+    const bal = s.equity_at_last_close + mtm, cap = s.capital_start, start = pd(s.start_utc);
+    const curve = s.equity_curve.map(([t,v]) => [pd(t), v]);
+    const at = m => { let v = null; curve.forEach(([t,x]) => { if (t <= m) v = x; }); return v; };
+    const t0 = istMidnight(now), y0 = istMidnight(new Date(t0.getTime() - 12*3600e3));
+    const e0 = at(t0), ey = at(y0);
+    const base = e0 != null ? e0 : (start >= t0 ? cap : null);
+    const today = base == null ? null : bal - base;
+    const yday = (e0 != null && ey != null) ? e0 - ey : (e0 != null && start >= y0 ? e0 - cap : null);
+    const n = pos.length;
+    $("status").textContent = s.breaker_active ? "מפסק הירידה פעיל — במזומן" : (n ? (n === 1 ? "יש פוזיציה פתוחה אחת" : "יש " + n + " פוזיציות פתוחות") : "אין פוזיציה — מחכה לסיגנל");
+    $("updated").textContent = "עודכן: " + fmt(now, {day:"2-digit",month:"2-digit",year:"numeric"}) + " " + fmt(now, {hour:"2-digit",minute:"2-digit",second:"2-digit"}) + " (שעון ישראל)" +
+      (P.live ? " · מחירים חיים מבינאנס" : " · בינאנס חסום בדפדפן — מוצגים מחירי גיבוי מ-" + dm(pd(s.fallback_prices_utc)));
+    $("balance").textContent = usd(bal);
+    const rp = (bal / cap - 1) * 100; $("ret").innerHTML = ""; const sp = el("span", "num " + cls(rp), (rp > 0 ? "+" : "") + rp.toFixed(2) + "%");
+    $("ret").append(sp, document.createTextNode(" מההתחלה (" + usd(cap) + " מדומים, " + dm(start) + ")"));
+    setV("today", today); setV("yday", yday);
+    $("breaker").textContent = s.breaker_active ? "פעיל — במזומן" : "לא פעיל"; $("breaker").className = "v " + (s.breaker_active ? "down" : "up");
+    const nx = new Date(now); nx.setUTCMinutes(0,0,0); nx.setUTCHours(nx.getUTCHours() + 1); nx.setUTCMinutes(3);
+    $("next").textContent = fmt(nx, {hour:"2-digit", minute:"2-digit"}) + " (כל שעה)";
+    chart(curve.map(([t,v]) => [dm(t), v]).concat([["עכשיו", bal]]));
+    $("posh").textContent = "פוזיציות פתוחות (" + n + ")"; const PE = $("pos"); PE.innerHTML = "";
+    if (!n) PE.append(el("div","r2","אין פוזיציות פתוחות כרגע"));
+    pos.forEach(p => { const row = el("div","row"), a = el("div"); a.append(el("div","r1", p.coin + " · " + sideHe(p.side)));
+      const b2 = el("div","r2"); b2.append(el("span","num","כניסה " + px(p.entry) + " → עכשיו " + px(p.price) + " · גודל " + usd(p.size))); a.append(b2);
+      row.append(a, el("div","r1 num " + cls(p.unreal), sUsd(p.unreal))); PE.append(row); });
+    const tr = s.trade_log.slice().reverse(); $("trh").textContent = "יומן עסקאות (" + tr.length + ", החדשה למעלה)"; const T = $("trades"); T.innerHTML = "";
+    tr.forEach(t => { const row = el("div","row"), a = el("div");
+      a.append(el("div","r1", (t.action === "open" ? "פתיחה" : "סגירה") + " " + sideHe(t.side) + " · " + t.coin.replace("USDT","")));
+      const s2 = el("div","r2"); s2.append(el("span","num", dm(pd(t.time_utc)) + " · מחיר " + px(t.price))); a.append(s2);
+      row.append(a, t.realized_usd == null ? el("div","r2","—") : el("div","r1 num " + cls(t.realized_usd), sUsd(t.realized_usd))); T.append(row); });
+    const eu = pd(s.engine_updated_utc), stale = (now - eu) > 75*60e3;
+    $("foot").textContent = "המנוע בודק פעם בשעה, 3 דקות אחרי סגירת השעה. עדכון מנוע אחרון: " + dm(eu) + (stale ? " (באיחור)" : "") +
+      ". קובץ המצב עודכן: " + dm(pd(s.exported_utc)) + ". היתרה והרווח הלא ממומש מחושבים בדפדפן כל 10 שניות לפי המחיר החי בבינאנס. רווח ממומש כולל עמלות, החלקה ומימון. ירידה מקסימלית עד כה: " + ((s.max_dd||0)*100).toFixed(1) + "%.";
+  }catch(e){ $("updated").textContent = "טעינה נכשלה — מנסה שוב…"; }
+}
+load(); setInterval(load, 10000);
+</script>
+</body>
+</html>
