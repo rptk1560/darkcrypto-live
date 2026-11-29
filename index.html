@@ -25,6 +25,8 @@ h2{font-size:19px;margin:0 0 10px}
 .num{direction:ltr;unicode-bidi:isolate}
 .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:13px;border:1px solid var(--line)}
 svg{width:100%;height:150px;display:block}
+.btcbox{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.lg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--t2);margin-bottom:6px}.lg i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-inline-end:6px;vertical-align:middle}
 .foot{font-size:13px;color:var(--t3);margin-top:16px;line-height:1.6}
 </style>
 </head>
@@ -38,6 +40,7 @@ svg{width:100%;height:150px;display:block}
     <div class="k">יתרה עכשיו (לפי מחיר חי)</div>
     <div class="big num" id="balance">—</div>
     <div class="sub" id="ret"></div>
+    <div class="btcbox"><div class="k">אם היית קונה ביטקוין ומחכה</div><div class="v num" id="btc">—</div><div class="sub" id="btcret"></div></div>
   </div>
 
   <div class="card grid">
@@ -47,7 +50,7 @@ svg{width:100%;height:150px;display:block}
     <div><div class="k">בדיקת המנוע הבאה</div><div class="v" id="next" style="font-size:20px">—</div></div>
   </div>
 
-  <div class="card"><h2>עקומת הון</h2><svg id="chart" viewBox="0 0 700 150" preserveAspectRatio="none"></svg><div class="r2" id="chartlbl"></div></div>
+  <div class="card"><h2>המערכת מול ביטקוין</h2><div class="lg"><span><i style="background:var(--acc)"></i>המערכת (T04-20K)</span><span><i style="background:#f2a900"></i>קנה והחזק ביטקוין</span></div><svg id="chart" viewBox="0 0 700 150" preserveAspectRatio="none"></svg><div class="r2" id="chartlbl"></div></div>
 
   <div class="card"><h2 id="posh">פוזיציות פתוחות</h2><div id="pos"></div></div>
 
@@ -74,14 +77,15 @@ function istMidnight(d){ // UTC instant of 00:00 Israel time on the Israel date 
 }
 function el(tag, cl, txt){const e=document.createElement(tag); if(cl) e.className=cl; if(txt!=null) e.textContent=txt; return e;}
 function setV(id, v){const e=$(id); if(v==null){e.textContent="אין נתון"; e.className="v muted"; return;} e.textContent=sUsd(v); e.className="v "+cls(v);}
-function chart(pts){
-  const svg=$("chart"); svg.innerHTML=""; if(!pts||pts.length<2){$("chartlbl").textContent="העקומה תתמלא עם כל סגירת שעה"; return;}
-  const v=pts.map(p=>p[1]); let lo=Math.min(...v), hi=Math.max(...v); if(hi-lo<1){hi+=1; lo-=1;}
-  const W=700,H=150,pad=8; const x=i=>pad+(W-2*pad)*i/(pts.length-1), y=a=>H-pad-(H-2*pad)*(a-lo)/(hi-lo);
-  const ns="http://www.w3.org/2000/svg"; const pl=document.createElementNS(ns,"polyline");
-  pl.setAttribute("points", v.map((a,i)=>x(i).toFixed(1)+","+y(a).toFixed(1)).join(" "));
-  pl.setAttribute("fill","none"); pl.setAttribute("stroke", v[v.length-1]>=v[0]?"var(--up)":"var(--down)"); pl.setAttribute("stroke-width","2.5"); pl.setAttribute("vector-effect","non-scaling-stroke");
-  svg.appendChild(pl); $("chartlbl").textContent = pts[0][0] + " ← " + pts[pts.length-1][0] + " · טווח " + usd(lo) + " – " + usd(hi);
+function chart(labels, a, b){
+  const svg=$("chart"); svg.innerHTML=""; if(!labels||labels.length<2){$("chartlbl").textContent="הגרף יתמלא עם כל סגירת שעה"; return;}
+  const all=a.concat(b).filter(v=>v!=null); let lo=Math.min(...all), hi=Math.max(...all); if(hi-lo<1){hi+=1; lo-=1;}
+  const W=700,H=150,pad=8; const x=i=>pad+(W-2*pad)*i/(labels.length-1), y=v=>H-pad-(H-2*pad)*(v-lo)/(hi-lo);
+  const ns="http://www.w3.org/2000/svg";
+  [[b,"#f2a900"],[a,"var(--acc)"]].forEach(([vals,col])=>{ const pl=document.createElementNS(ns,"polyline");
+    pl.setAttribute("points", vals.map((v,i)=>v==null?null:x(i).toFixed(1)+","+y(v).toFixed(1)).filter(Boolean).join(" "));
+    pl.setAttribute("fill","none"); pl.setAttribute("stroke",col); pl.setAttribute("stroke-width","2.5"); pl.setAttribute("vector-effect","non-scaling-stroke"); svg.appendChild(pl); });
+  $("chartlbl").textContent = labels[0] + " ← " + labels[labels.length-1] + " · טווח " + usd(lo) + " – " + usd(hi);
 }
 let S = null, lastStateFetch = 0;
 async function getState(){
@@ -121,7 +125,13 @@ async function load(){
     $("breaker").textContent = s.breaker_active ? "פעיל — במזומן" : "לא פעיל"; $("breaker").className = "v " + (s.breaker_active ? "down" : "up");
     const nx = new Date(now); nx.setUTCMinutes(0,0,0); nx.setUTCHours(nx.getUTCHours() + 1); nx.setUTCMinutes(3);
     $("next").textContent = fmt(nx, {hour:"2-digit", minute:"2-digit"}) + " (כל שעה)";
-    chart(curve.map(([t,v]) => [dm(t), v]).concat([["עכשיו", bal]]));
+    const bh = s.btc_hold; let btcNow = null;
+    if (bh) { const bp = prices["BTCUSDT"]; btcNow = bp ? bh.qty * bp : bh.value_at_last_close;
+      $("btc").textContent = usd(btcNow); const br = (btcNow / bh.start_value - 1) * 100; $("btcret").innerHTML = "";
+      $("btcret").append(el("span", "num " + cls(br), (br > 0 ? "+" : "") + br.toFixed(2) + "%"), document.createTextNode(" · המערכת " + (bal >= btcNow ? "מקדימה ב-" : "מפגרת ב-") + usd(Math.abs(bal - btcNow)))); }
+    const bmap = {}; if (bh) bh.curve.forEach(([t,v]) => bmap[t] = v);
+    const labels = curve.map(([t]) => dm(t)).concat(["עכשיו"]);
+    chart(labels, curve.map(([,v]) => v).concat([bal]), s.equity_curve.map(([t]) => bmap[t] ?? null).concat([btcNow]));
     $("posh").textContent = "פוזיציות פתוחות (" + n + ")"; const PE = $("pos"); PE.innerHTML = "";
     if (!n) PE.append(el("div","r2","אין פוזיציות פתוחות כרגע"));
     pos.forEach(p => { const row = el("div","row"), a = el("div"); a.append(el("div","r1", p.coin + " · " + sideHe(p.side)));
