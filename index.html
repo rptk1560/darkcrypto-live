@@ -52,6 +52,8 @@ svg{width:100%;height:150px;display:block}
 
   <div class="card"><h2>המערכת מול ביטקוין</h2><div class="lg"><span><i style="background:var(--acc)"></i>המערכת (T04-20K)</span><span><i style="background:#f2a900"></i>קנה והחזק ביטקוין</span></div><svg id="chart" viewBox="0 0 700 150" preserveAspectRatio="none"></svg><div class="r2" id="chartlbl"></div></div>
 
+  <div class="card"><h2>ניסוי: 10 הגדולים מתעדכנים כל יום (דמו)</h2><div class="r2">המערכת הרגילה בוחרת את 10 המטבעות לפי צילום נפח של יום אחד (29/11). הגרסה החדשה מדרגת מחדש כל יום לפי ממוצע נפח 30 יום, כמו בבדיקה ההיסטורית. $20,000 מדומים, מתחילה ב-01/12 02:00 שעון ישראל.</div><div id="dyns"></div></div>
+
   <div class="card"><h2>ניסוי מינוף (דמו)</h2><div class="r2">אותה מערכת בדיוק, בגודל פוזיציה פי 1.5 ופי 2. כל אחת עם $20,000 מדומים, התחילו ב-30/11 02:00 שעון ישראל. כולל סטופ, מפסק ירידה 15% ובדיקת חיסול.</div><div id="levs"></div></div>
 
   <div class="card"><h2 id="posh">פוזיציות פתוחות</h2><div id="pos"></div></div>
@@ -106,7 +108,9 @@ async function load(){
     let mtm = 0; const pos = s.positions.map(p => {
       const sg = p.side === "long" ? 1 : -1; const cur = prices[p.coin] || p.price;
       mtm += sg * (cur / p.price - 1) * p.notional_usd;
-      return {coin: p.coin.replace("USDT",""), side: p.side, entry: p.entry_price, price: cur, size: p.notional_usd, unreal: sg * (cur / p.entry_price - 1) * p.notional_usd};
+      // open P&L = engine-attributed P&L from entry to the last close (handles daily resizes) + move since the last close
+      const unreal = (p.pnl_open_usd != null) ? p.pnl_open_usd + sg * (cur / p.price - 1) * p.notional_usd : sg * (cur / p.entry_price - 1) * p.notional_usd;
+      return {coin: p.coin.replace("USDT",""), side: p.side, entry: p.entry_price, price: cur, size: p.notional_usd, unreal: unreal};
     }).sort((a,b) => b.size - a.size);
     const bal = s.equity_at_last_close + mtm, cap = s.capital_start, start = pd(s.start_utc);
     const curve = s.equity_curve.map(([t,v]) => [pd(t), v]);
@@ -140,6 +144,15 @@ async function load(){
       a.append(el("div","r1", v.label_he)); const b2 = el("div","r2"); const notStarted = pd(v.start_utc) > now;
       b2.append(el("span","num", (notStarted ? "מתחילה " + dm(pd(v.start_utc)) : "מאז " + dm(pd(v.start_utc))) + " · " + v.positions.length + " פוזיציות · ירידה מקס׳ " + ((v.max_dd||0)*100).toFixed(1) + "%" + (v.breaker_active ? " · מפסק פעיל" : ""))); a.append(b2);
       const b = el("div"); b.append(el("div","r1 num", usd(vb)), el("div","r2 num " + cls(vr), (vr > 0 ? "+" : "") + vr.toFixed(2) + "%")); row.append(a, b); LV.append(row); });
+    const DY = $("dyns"); DY.innerHTML = "";
+    (s.universe_compare || []).forEach(v => { let m = 0; v.positions.forEach(p => { const sg = p.side === "long" ? 1 : -1; const cur = prices[p.coin] || p.price; m += sg * (cur / p.price - 1) * p.notional_usd; });
+      const vb = v.equity_at_last_close + m, vr = (vb / v.capital_start - 1) * 100; const row = el("div","row"), a = el("div");
+      a.append(el("div","r1", v.label_he)); const b2 = el("div","r2"); const notStarted = pd(v.start_utc) > now;
+      const coinsTxt = v.positions.length ? v.positions.map(p => p.coin.replace("USDT","") + (p.side === "long" ? "↑" : "↓")).join(" ") : (notStarted ? "עוד לא התחילה" : "אין פוזיציות");
+      b2.append(el("span","num", (notStarted ? "מתחילה " : "מאז ") + dm(pd(v.start_utc)) + " · ירידה מקס׳ " + ((v.max_dd||0)*100).toFixed(1) + "%" + (v.breaker_active ? " · מפסק פעיל" : "")));
+      a.append(b2, el("div","r2 num", "פוזיציות: " + coinsTxt));
+      if (v.universe_top10) a.append(el("div","r2 num", "10 המטבעות: " + v.universe_top10.map(c => c.replace("USDT","")).join(" ")));
+      const b = el("div"); b.append(el("div","r1 num", usd(vb)), el("div","r2 num " + cls(vr), (vr > 0 ? "+" : "") + vr.toFixed(2) + "%")); row.append(a, b); DY.append(row); });
     $("posh").textContent = "פוזיציות פתוחות (" + n + ")"; const PE = $("pos"); PE.innerHTML = "";
     if (!n) PE.append(el("div","r2","אין פוזיציות פתוחות כרגע"));
     pos.forEach(p => { const row = el("div","row"), a = el("div"); a.append(el("div","r1", p.coin + " · " + sideHe(p.side)));
